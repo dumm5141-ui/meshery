@@ -1,0 +1,22 @@
+name: Characterize Kubernetes deletion warning (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-sync-cycle-363]
+permissions:
+  contents: read
+jobs:
+  missing-context-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: c2038bf314f5a725027d3eff1a623b9cf974b058
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact diagnostic candidate
+        run: test "$(git rev-parse HEAD)" = "c2038bf314f5a725027d3eff1a623b9cf974b058"
+      - name: Run missing-context diagnostic and existing flush regressions
+        run: go test -v --short ./server/models -race -run '^TestFlushMeshSyncData' -count=1
