@@ -1,0 +1,35 @@
+name: Validate connection PUT response (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-base-cycle-364]
+permissions:
+  contents: read
+jobs:
+  server-handler-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 156439b0a67dd686fb87e64b27a56e79419a7987
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "156439b0a67dd686fb87e64b27a56e79419a7987"
+      - name: Run connection update regression
+        run: go test -v --short ./server/handlers -race -run '^TestUpdateConnectionByID' -count=1
+      - name: Run native server tests
+        run: |
+          go test -json --short ./server/... -race -coverprofile=server-coverage.txt -covermode=atomic | tee server-test-output.json
+          exit "${PIPESTATUS[0]}"
+      - name: Preserve server test output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: server-test-output
+          path: |
+            server-test-output.json
+            server-coverage.txt
+          retention-days: 7
