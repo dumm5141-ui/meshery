@@ -46,13 +46,13 @@ func TestDeletionSnapshotSequentialReferences(t *testing.T) {
 	deleteAndFlush := func(target models.K8sContext) {
 		t.Helper()
 		id := uuid.FromStringOrNil(target.ConnectionID)
-		snapshot, err := loadContextsForStatusDeletion(provider, "", id)
+		snapshot, err := loadContextsForDeletion(provider, "")
 		require.NoError(t, err)
 		_, err = provider.UpdateConnectionById("", &connections.ConnectionPayload{
 			ID: id, Status: connections.DELETED,
 		}, id.String())
 		require.NoError(t, err)
-		ctx := context.WithValue(context.Background(), models.AllKubeClusterKey, snapshot)
+		ctx := models.WithStatusDeletionSnapshot(context.Background(), snapshot)
 		models.FlushMeshSyncData(ctx, target, provider, nil, "", nil, nil)
 	}
 	count := func() int64 {
@@ -100,9 +100,8 @@ func TestDeletionSnapshotConcurrentReferences(t *testing.T) {
 	// Both requests observe the original state before either changes it.
 	targets := []models.K8sContext{first, second}
 	snapshots := make([][]*models.K8sContext, len(targets))
-	for i, target := range targets {
-		id := uuid.FromStringOrNil(target.ConnectionID)
-		snapshot, err := loadContextsForStatusDeletion(provider, "", id)
+	for i := range targets {
+		snapshot, err := loadContextsForDeletion(provider, "")
 		require.NoError(t, err)
 		require.Len(t, snapshot, 2, "both connections are live at snapshot time")
 		snapshots[i] = snapshot
@@ -115,7 +114,7 @@ func TestDeletionSnapshotConcurrentReferences(t *testing.T) {
 		require.NoError(t, err)
 	}
 	for i, target := range targets {
-		ctx := context.WithValue(context.Background(), models.AllKubeClusterKey, snapshots[i])
+		ctx := models.WithStatusDeletionSnapshot(context.Background(), snapshots[i])
 		models.FlushMeshSyncData(ctx, target, provider, nil, "", nil, nil)
 	}
 	var count int64

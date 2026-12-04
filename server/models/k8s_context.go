@@ -851,6 +851,33 @@ func FlushMeshSyncData(ctx context.Context, k8sContext K8sContext, provider Prov
 		return
 	}
 
+	// A status-only deletion retains its pre-update snapshot for identity, not
+	// for membership. Other simultaneous deletions may have persisted since
+	// that snapshot was taken. Refresh after the status update and fail closed
+	// if the provider cannot supply a complete listing.
+	if refresh, _ := ctx.Value(statusDeletionSnapshotKey{}).(bool); refresh {
+		targetID := uuid.FromStringOrNil(k8sContext.ConnectionID)
+		if targetID == uuid.Nil {
+			targetID = ctxUUID
+		}
+		var err error
+		if provider == nil {
+			err = ErrEmptyMeshSyncHandler()
+		} else {
+			k8sctxs, err = loadContextsForStatusDeletion(provider, token, targetID)
+		}
+		if err != nil {
+			event := events.NewEvent().ActedUpon(ctxUUID).FromSystem(mesheryInstanceUUID).WithSeverity(events.Error).WithCategory("meshsync").WithAction("flush").WithDescription(fmt.Sprintf("Error refreshing Kubernetes references for %s", ctxName)).WithMetadata(map[string]interface{}{
+				"error": err,
+			})
+			if userUUID != uuid.Nil {
+				event = event.FromOwner(userUUID)
+			}
+			persistAndPublish(event.Build())
+			return
+		}
+	}
+
 	// Counts the reference of the serverID across all active contexts other than the one being deleted.
 	// As multiple contexts can refer to the same serverID, only flush if no other active context references it.
 	otherRefCount := 0

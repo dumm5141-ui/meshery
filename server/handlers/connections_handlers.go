@@ -673,17 +673,17 @@ func (h *Handler) UpdateConnectionById(w http.ResponseWriter, req *http.Request,
 	}
 
 	// Capture the target identity before changing its status to deleted.
-	// Exclude previously deleted contexts from the snapshot's reference count,
-	// while preserving references from all other non-deleted contexts.
+	// The asynchronous cleanup refreshes reference membership after persistence
+	// so simultaneous deletions cannot both count an already-deleted peer.
 	if connection.Status == connections.DELETED && existing != nil && strings.EqualFold(existing.Kind, "kubernetes") {
-		contexts, listErr := loadContextsForStatusDeletion(provider, token, connectionID)
+		contexts, listErr := loadContextsForDeletion(provider, token)
 		if listErr != nil {
 			handlerErr := ErrGetK8sContexts(listErr)
 			h.log.Error(handlerErr)
 			writeMeshkitError(w, handlerErr, http.StatusInternalServerError)
 			return
 		}
-		statusCtx = context.WithValue(statusCtx, models.AllKubeClusterKey, contexts)
+		statusCtx = models.WithStatusDeletionSnapshot(statusCtx, contexts)
 	}
 
 	// The URL identifies the connection being updated: a body carrying a
@@ -1206,33 +1206,4 @@ func (h *Handler) handleMeshSyncDeploymentModeChange(
 	}
 
 	return existingMeshSyncMode, newMeshSyncMode, meshSyncModeChanged, nil
-}
-
-// loadContextsForStatusDeletion retains the target even if its stored status
-// is already deleted, but excludes other previously deleted connections.
-// Unlike hard deletion, a status update leaves their context rows in storage.
-func loadContextsForStatusDeletion(provider interface {
-	GetK8sContexts(token, page, pageSize, search, order, status string, withCredentials bool) ([]byte, error)
-}, token string, targetID core.Uuid) ([]*models.K8sContext, error) {
-	contexts, err := loadContextsForDeletion(provider, token)
-	if err != nil {
-		return nil, err
-	}
-	deleted, err := loadContextSnapshotByStatus(provider, token, string(connections.DELETED))
-	if err != nil {
-		return nil, err
-	}
-	deletedIDs := make(map[string]struct{}, len(deleted))
-	for _, item := range deleted {
-		deletedIDs[item.ID] = struct{}{}
-	}
-	retained := make([]*models.K8sContext, 0, len(contexts))
-	for _, item := range contexts {
-		_, alreadyDeleted := deletedIDs[item.ID]
-		isTarget := uuid.FromStringOrNil(item.ConnectionID) == targetID || uuid.FromStringOrNil(item.ID) == targetID
-		if !alreadyDeleted || isTarget {
-			retained = append(retained, item)
-		}
-	}
-	return retained, nil
 }
