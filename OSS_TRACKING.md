@@ -18,3 +18,6 @@ Tracking only; never merge this branch or base contribution PRs on it.
 ## 2026-12-04 — initial screening
 - Initial open unassigned issue search identified member-authored #24424 and #24423. Check issue discussions, assignment rules, AI policy and existing PRs before selecting.
 - No implementation or PR submitted; initial scan only.
+
+## 2026-12-04 — follow-up screening
+- #24424 and #24423 are claimed; maintainers explicitly require local reproduction/build and qualification before assignment. Help-wanted search returned 116 unassigned issues, 45 member-authored among first 100. #18980 has multiple claimants and a reported solution, #18976 has PR #18999, #18602 has PR #18620, and #10369 has related #10490 and maintainer coordination. Exclude pending genuine availability. No local checkout (github.com DNS fails). Do not submit without required assignment and validation.
