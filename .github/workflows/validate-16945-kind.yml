@@ -1,0 +1,55 @@
+name: Compare Kubernetes deletion snapshot with Kind (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-snapshot-cycle-375]
+permissions:
+  contents: read
+jobs:
+  kind-deletion-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 338d7becceea3a576f03576371b804d34bbc1152
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact integration candidate
+        run: test "$(git rev-parse HEAD)" = "338d7becceea3a576f03576371b804d34bbc1152"
+      - name: Create disposable Kind cluster
+        uses: helm/kind-action@v1.13.0
+        with:
+          cluster_name: connection-delete
+      - name: Verify fixed deletion path
+        run: |
+          set -o pipefail
+          go test -v -race -tags kind_integration ./server/handlers -run '^TestKindConnectionDeletionSnapshot$' -count=1 | tee fixed-kind.log
+      - uses: actions/checkout@v6
+        with:
+          ref: 156439b0a67dd686fb87e64b27a56e79419a7987
+          path: baseline
+          persist-credentials: false
+      - name: Verify predecessor reproduces specific warning
+        run: |
+          set -euo pipefail
+          test "$(git -C baseline rev-parse HEAD)" = "156439b0a67dd686fb87e64b27a56e79419a7987"
+          cp server/handlers/connection_delete_kind_test.go baseline/server/handlers/
+          cd baseline
+          set +e
+          go test -v -race -tags kind_integration ./server/handlers -run '^TestKindConnectionDeletionSnapshot$' -count=1 2>&1 | tee ../baseline-kind.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" -eq 1
+          grep -F -- '--- FAIL: TestKindConnectionDeletionSnapshot' ../baseline-kind.log
+          grep -F -- 'No Kubernetes context specified, please choose a context from context switcher' ../baseline-kind.log
+      - name: Preserve comparison output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: kind-deletion-comparison
+          path: |
+            fixed-kind.log
+            baseline-kind.log
+          retention-days: 7
