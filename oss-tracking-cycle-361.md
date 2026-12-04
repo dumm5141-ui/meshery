@@ -1,0 +1,9 @@
+# Meshery #16945 — cycles 355–361
+
+- Upstream issue remains partially addressed; no upstream PR submitted.
+- Original base: `76cc9ce0830475655b80a91ec136e524bf6e72c5`.
+- API candidate: `385103119edaf8870d5ea55a05c2f29032b87b50`; fork validation PR #1 uses isolated workflow pinned to exact candidate. Native run 47415763603 / job 145330925718 passed with race detection: 3,539 passing test/subtest events, 16 skipped, 0 failures, 40 successful packages; all 11 focused connection update tests passed, including TestUpdateConnectionByIDDeletedReturnsDetails. Full native server suite is the upstream --short command, not end-to-end Kubernetes tests.
+- Combined API/UI candidate: `422730b3efdf013dbbb497812153a26060df9bfa`; fork draft PR #2, branch `validation/16945-notifications-cycle-358`. Original UI audit and ESLint jobs failed on two Prettier formatting violations; audits themselves passed. Corrected commit `8ff77466de5f802a9a33bff1cca109ae01bdc8ce` fast-forwarded without force. Corrected runs 47417403422 (ui-audits) and 47417403483 (eslint-check) in progress; original Vitest job still running.
+- Upstream master now `ba3b09a951bd00639eac653451a0217235ce28b3`, 8 commits ahead of original base. Changes only CLI authentication docs and two CLI auth Go files; no overlap with seven candidate files. Do not assume updated-base validation has run.
+- Kubernetes lifecycle PR meshery/meshery#24798 remains open, unmerged, not mergeable at `cb4664a35d74a56389d356b8a09831669b55077f`. Do not duplicate its work or suppress genuine errors. The erroneous Kubernetes cleanup notification has not been fixed or tested end-to-end.
+- Next: review corrected UI test/lint/audit outcomes, reconcile upstream after checks, investigate remaining cleanup behavior without duplicating active PR. Keep validation-only workflows out of production changes.
