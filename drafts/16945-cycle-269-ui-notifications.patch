@@ -1,0 +1,182 @@
+diff --git a/ui/components/connections/ConnectionTable.constants.ts b/ui/components/connections/ConnectionTable.constants.ts
+--- a/ui/components/connections/ConnectionTable.constants.ts
++++ b/ui/components/connections/ConnectionTable.constants.ts
+@@ -24,7 +24,17 @@
+   return fallback;
+ };
+ 
+-export const ACTION_TYPES = {
++// Use only the matching server response; older servers may return no body.
++export const getDeletedConnectionLabel = (response: unknown, connectionId: string): string => {
++  if (response && typeof response === 'object' && 'id' in response && response.id === connectionId) {
++    if ('name' in response && typeof response.name === 'string' && response.name.trim()) {
++      return response.name.trim();
++    }
++  }
++  return connectionId;
++};
++
++export const ACTION_TYPES = {
+   FETCH_CONNECTIONS: {
+     name: 'FETCH_CONNECTIONS',
+     error_msg: 'Failed to fetch connections',
+diff --git a/ui/components/connections/ConnectionTable.hooks.ts b/ui/components/connections/ConnectionTable.hooks.ts
+--- a/ui/components/connections/ConnectionTable.hooks.ts
++++ b/ui/components/connections/ConnectionTable.hooks.ts
+@@ -7,7 +7,8 @@
+ import { useUpdateConnectionByIdMutation } from '@/rtk-query/connection';
+ import { useNotification } from '../../utils/hooks/useNotification';
+ import { EVENT_TYPES } from '../../lib/event-types';
+-import { ACTION_TYPES, getErrorMessage } from './ConnectionTable.constants';
++import { CONNECTION_STATES } from '../../utils/Enum';
++import { ACTION_TYPES, getDeletedConnectionLabel, getErrorMessage } from './ConnectionTable.constants';
+ 
+ type UseConnectionActionsArgs = {
+   organizationId?: string;
+@@ -98,13 +99,16 @@
+   const updateConnectionStatus = useCallback(
+     async (connectionId: string, newStatus: string) => {
+       try {
+-        await updateConnectionByIdMutator({
+-          connectionId,
+-          body: { status: newStatus },
+-        }).unwrap();
++        const response = await updateConnectionByIdMutator({
++          connectionId,
++          body: { status: newStatus },
++        }).unwrap();
+ 
+         notify({
+-          message: `Connection status updated`,
++          message:
++            newStatus === CONNECTION_STATES.DELETED
++              ? `Connection deleted: ${getDeletedConnectionLabel(response, connectionId)}`
++              : 'Connection status updated',
+           event_type: EVENT_TYPES.SUCCESS,
+         });
+       } catch (error) {
+diff --git a/ui/components/connections/ConnectionTable.tsx b/ui/components/connections/ConnectionTable.tsx
+--- a/ui/components/connections/ConnectionTable.tsx
++++ b/ui/components/connections/ConnectionTable.tsx
+@@ -33,8 +33,9 @@
+   ACTION_TYPES,
+   CONNECTION_DOCS_URL,
+   ENVIRONMENT_DOCS_URL,
+-  getErrorMessage,
+-  toServerSortOrder,
++  getErrorMessage,
++  getDeletedConnectionLabel,
++  toServerSortOrder,
+   toUiSortOrder,
+ } from './ConnectionTable.constants';
+ import type { ConnectionTransitionMap } from './ConnectionTable.constants';
+@@ -389,8 +390,7 @@
+ 
+       if (confirmed) {
+         // Use the raw mutator here so Promise.allSettled can handle
+-        // success and failure for each deletion. Keep updateConnectionStatus
+-        // unchanged for single-connection actions.
++        // success and failure for each deletion.
+         const results = await Promise.allSettled(
+           selectedConnections.map(({ id }) =>
+             updateConnectionByIdMutator({
+@@ -400,12 +400,17 @@
+           ),
+         );
+ 
+-        const successCount = results.filter((r) => r.status === 'fulfilled').length;
++        const deletedLabels = results.flatMap((result, index) =>
++          result.status === 'fulfilled'
++            ? [getDeletedConnectionLabel(result.value, selectedConnections[index].id)]
++            : [],
++        );
++        const successCount = deletedLabels.length;
+         const failureCount = results.filter((r) => r.status === 'rejected').length;
+ 
+         if (successCount > 0) {
+           notify({
+-            message: `${successCount} Connection${successCount > 1 ? 's' : ''} deleted`,
++            message: `${successCount} Connection${successCount > 1 ? 's' : ''} deleted: ${deletedLabels.join(', ')}`,
+             event_type: EVENT_TYPES.SUCCESS,
+           });
+         }
+diff --git a/ui/components/connections/ConnectionTable.test.tsx b/ui/components/connections/ConnectionTable.test.tsx
+--- a/ui/components/connections/ConnectionTable.test.tsx
++++ b/ui/components/connections/ConnectionTable.test.tsx
+@@ -515,8 +515,11 @@
+     });
+   });
+ 
+-  it('deletes the selected connections through the toolbar action', async () => {
+-    const user = userEvent.setup();
++  it('deletes the selected connections through the toolbar action', async () => {
++    const user = userEvent.setup();
++    updateConnectionByIdMutator.mockImplementation(({ connectionId }) => ({
++      unwrap: () => Promise.resolve({ id: connectionId, name: `server-${connectionId}` }),
++    }));
+ 
+     render(<ConnectionTable />);
+ 
+@@ -554,7 +557,7 @@
+     await waitFor(() => {
+       expect(notify).toHaveBeenCalledWith(
+         expect.objectContaining({
+-          message: '2 Connections deleted',
++          message: '2 Connections deleted: server-connection-1, server-connection-2',
+           event_type: expect.objectContaining({ type: 'success' }),
+         }),
+       );
+@@ -570,9 +573,9 @@
+     // First call rejects (network error), second succeeds.
+     updateConnectionByIdMutator
+       .mockImplementationOnce(() => ({ unwrap: () => Promise.reject(new Error('server error')) }))
+-      .mockImplementationOnce(({ connectionId, body }) => ({
+-        unwrap: () => Promise.resolve({ connectionId, body }),
+-      }));
++      .mockImplementationOnce(({ connectionId }) => ({
++        unwrap: () => Promise.resolve({ id: connectionId, name: 'server-cluster-b' }),
++      }));
+ 
+     render(<ConnectionTable />);
+ 
+@@ -587,7 +590,7 @@
+       // 1 success, 1 failure → both notifications fired.
+       expect(notify).toHaveBeenCalledWith(
+         expect.objectContaining({
+-          message: '1 Connection deleted',
++          message: '1 Connection deleted: server-cluster-b',
+           event_type: expect.objectContaining({ type: 'success' }),
+         }),
+       );
+diff --git a/ui/components/connections/ConnectionTable.constants.test.ts b/ui/components/connections/ConnectionTable.constants.test.ts
+--- a/ui/components/connections/ConnectionTable.constants.test.ts
++++ b/ui/components/connections/ConnectionTable.constants.test.ts
+@@ -1,12 +1,25 @@
+ import { describe, expect, it } from 'vitest';
+ import {
+-  getTransitionDescription,
+-  toServerSortOrder,
++  getTransitionDescription,
++  getDeletedConnectionLabel,
++  toServerSortOrder,
+   toUiSortOrder,
+   type ConnectionTransitionMap,
+ } from './ConnectionTable.constants';
+ 
+-describe('getTransitionDescription', () => {
++describe('getDeletedConnectionLabel', () => {
++  it('uses the name from the matching server response', () => {
++    expect(getDeletedConnectionLabel({ id: 'a', name: 'server-name' }, 'a')).toBe('server-name');
++  });
++
++  it('falls back to the requested ID for missing, blank or mismatched responses', () => {
++    expect(getDeletedConnectionLabel(undefined, 'a')).toBe('a');
++    expect(getDeletedConnectionLabel({ id: 'a', name: ' ' }, 'a')).toBe('a');
++    expect(getDeletedConnectionLabel({ id: 'b', name: 'other' }, 'a')).toBe('a');
++  });
++});
++
++describe('getTransitionDescription', () => {
+   const transitionMap: ConnectionTransitionMap = {
+     connected: [
+       { nextState: 'disconnected', description: 'Stops managing the cluster.' },
