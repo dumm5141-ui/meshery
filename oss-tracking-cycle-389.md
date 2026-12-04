@@ -1,0 +1,7 @@
+# Cycle 389 — Meshery #16945
+
+Comparative Kind test passed cycle 388. Further review found unfiltered local GetMesheryK8sContextsWithStatus does not join connections unless status is nonempty. UpdateConnectionByID persists status without removing K8sContext; only hard DeleteConnectionById removes it. FlushMeshSyncData counts every matching server ID except target. Consequently sequential soft deletions may retain inventory indefinitely. This is source-derived risk, not yet native test evidence.
+
+Diagnostic c20fe7bd5896a737024712c4c29f840915e2137e on validation/16945-shared-diagnostic-cycle-389: build-tagged test with real local DB and production loadContextsForDeletion, status update, and FlushMeshSyncData, two shared contexts, expects inventory retained after first and removed after final deletion. Not yet executed. Keep outside production patch until verified.
+
+Newly reviewed open PR #20568 (head 38b2df4601fc7b6102a289e45187e00657226b09) fixes #5078 by switching UI deletion from PUT to dedicated DELETE, adding KubernetesMiddleware, refreshing context switcher. Its body explicitly mentions original warning. Its implementation overlaps the UI deletion flow, though our API contract fix and snapshot implementation use a different approach. Do not submit competing warning fix before reconciling scope. #24282 and #24798 remain relevant. No production changes or upstream submission.
