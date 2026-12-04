@@ -1,0 +1,31 @@
+name: Verify deletion refresh failure safety (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-concurrent-fix-cycle-409]
+permissions:
+  contents: read
+jobs:
+  refresh-failure-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 8e9ea0dd1da5e25aaa56bffcfa1ae5aa55071094
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "8e9ea0dd1da5e25aaa56bffcfa1ae5aa55071094"
+      - name: Verify cleanup failure and existing cleanup regressions
+        run: |
+          set -o pipefail
+          go test -v -race --short ./server/models -run '^TestFlushMeshSyncData' -count=1 2>&1 | tee refresh-failure.log
+      - name: Preserve diagnostic output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: refresh-failure-output
+          path: refresh-failure.log
+          retention-days: 7
