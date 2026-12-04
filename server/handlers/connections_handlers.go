@@ -713,7 +713,18 @@ func (h *Handler) UpdateConnectionById(w http.ResponseWriter, req *http.Request,
 	event := eventBuilder.WithSeverity(events.Informational).Build()
 	h.persistAndPublish(provider, token, userID, event)
 	h.log.Info(description)
+	response, err := json.Marshal(updatedConnection)
+	if err != nil {
+		h.log.Error(models.ErrEncoding(err, obj))
+		writeMeshkitError(w, models.ErrEncoding(err, obj), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(response); err != nil {
+		h.log.Error(err)
+	}
 }
 
 func (h *Handler) NotifySmOfConnectionStatusChange(ctx context.Context, userID core.Uuid, provider models.Provider, token string, connection *connections.ConnectionPayload, kind string) (events.Event, error) {

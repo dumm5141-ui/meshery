@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -120,6 +121,26 @@ func TestUpdateConnectionByIDExistingIsUpdated(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "renamed", got.Name)
 	assert.Equal(t, int64(1), countConnections(t, provider), "an update must not create a connection")
+}
+
+// TestUpdateConnectionByIDDeletedReturnsDetails checks the status-only PUT
+// used by the connection table: the response identifies the selected row.
+func TestUpdateConnectionByIDDeletedReturnsDetails(t *testing.T) {
+	h, provider := newDeleteConnectionFixture(t)
+	saved, err := provider.ConnectionPersister.SaveConnection(&connections.Connection{
+		Name: "original", Kind: "prometheus", ConnectionType: "observability",
+	})
+	require.NoError(t, err)
+
+	rec := putConnectionBody(h, provider, saved.ID.String(), `{"status":"deleted"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	var response connections.Connection
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	assert.Equal(t, saved.ID, response.ID)
+	assert.Equal(t, saved.Name, response.Name)
+	assert.Equal(t, saved.Kind, response.Kind)
+	assert.Equal(t, connections.DELETED, response.Status)
 }
 
 // TestUpdateConnectionByIDBodyIDDoesNotRedirect checks that the URL id is the
