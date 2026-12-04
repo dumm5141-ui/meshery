@@ -1035,3 +1035,73 @@ func TestK8sContextImportErrorIsOptionalJSON(t *testing.T) {
 		t.Fatalf("body = %s, want error omitted when empty", without)
 	}
 }
+
+type flushRefreshFailureProvider struct {
+	flushDatabaseProvider
+	failCall int
+	invalidPage bool
+	calls int
+	current *K8sContext
+}
+
+func (p *flushRefreshFailureProvider) GetK8sContexts(token, page, pageSize, search, order, status string, withCredentials bool) ([]byte, error) {
+	p.calls++
+	if p.calls == p.failCall {
+		if p.invalidPage {
+			return json.Marshal(MesheryK8sContextPage{TotalCount: 1})
+		}
+		return nil, errors.New("reference listing unavailable")
+	}
+	return json.Marshal(MesheryK8sContextPage{TotalCount: 1, Contexts: []*K8sContext{p.current}})
+}
+
+// A failed reference refresh must never turn stale identity metadata into
+// permission to delete shared inventory.
+func TestFlushMeshSyncDataStatusDeletionRefreshFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		failCall int
+		invalidPage bool
+	}{
+		{name: "unfiltered listing fails", failCall: 1},
+		{name: "deleted listing fails", failCall: 2},
+		{name: "deleted listing incomplete", failCall: 2, invalidPage: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newMeshSyncTestDB(t)
+			serverID := uuid.Must(uuid.NewV4())
+			seedMeshSyncResource(t, db, "retained-resource", serverID.String())
+			current := K8sContext{
+				ID: uuid.Must(uuid.NewV4()).String(),
+				Name: "deleted-cluster",
+			}
+			identity := current
+			identity.KubernetesServerID = &serverID
+			provider := &flushRefreshFailureProvider{
+				flushDatabaseProvider: flushDatabaseProvider{db: db},
+				failCall: tc.failCall,
+				invalidPage: tc.invalidPage,
+				current: &identity,
+			}
+			ctx := WithStatusDeletionSnapshot(context.Background(), []*K8sContext{&identity})
+			FlushMeshSyncData(ctx, current, provider, nil, "", nil, nil)
+			if provider.calls != tc.failCall {
+				t.Fatalf("reference listing calls = %d, want %d", provider.calls, tc.failCall)
+			}
+			var count int64
+			if err := db.Model(&meshsyncmodel.KubernetesResource{}).Where("cluster_id = ?", serverID.String()).Count(&count).Error; err != nil {
+				t.Fatal(err)
+			}
+			if count != 1 {
+				t.Fatalf("remaining inventory = %d, want 1", count)
+			}
+			if len(provider.persistedEvents) != 1 {
+				t.Fatalf("expected one error event, got %d", len(provider.persistedEvents))
+			}
+			event := provider.persistedEvents[0]
+			if event.Severity != events.Error || event.Category != "meshsync" || event.Action != "flush" || event.Description != "Error refreshing Kubernetes references for deleted-cluster" {
+				t.Fatalf("unexpected refresh failure event: %+v", event)
+			}
+		})
+	}
+}
