@@ -8,7 +8,11 @@ import { useUpdateConnectionByIdMutation } from '@/rtk-query/connection';
 import { useNotification } from '../../utils/hooks/useNotification';
 import { EVENT_TYPES } from '../../lib/event-types';
 import { CONNECTION_STATES } from '../../utils/Enum';
-import { ACTION_TYPES, getDeletedConnectionLabel, getErrorMessage } from './ConnectionTable.constants';
+import {
+  ACTION_TYPES,
+  getDeletedConnectionLabel,
+  getErrorMessage,
+} from './ConnectionTable.constants';
 
 type UseConnectionActionsArgs = {
   organizationId?: string;

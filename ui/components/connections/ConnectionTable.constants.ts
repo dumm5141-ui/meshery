@@ -26,7 +26,12 @@ export const getErrorMessage = (error: any, fallback = 'Unknown error') => {
 
 // Older servers may return no body; never attribute another row's name to this deletion.
 export const getDeletedConnectionLabel = (response: unknown, connectionId: string): string => {
-  if (response && typeof response === 'object' && 'id' in response && response.id === connectionId) {
+  if (
+    response &&
+    typeof response === 'object' &&
+    'id' in response &&
+    response.id === connectionId
+  ) {
     if ('name' in response && typeof response.name === 'string' && response.name.trim()) {
       return response.name.trim();
     }
