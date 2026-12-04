@@ -1,0 +1,31 @@
+name: Characterize concurrent Kubernetes deletion (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-concurrent-base-cycle-405]
+permissions:
+  contents: read
+jobs:
+  concurrent-deletion-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ded737381bc6998d63e467607ea5f6f6592f8073
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact diagnostic candidate
+        run: test "$(git rev-parse HEAD)" = "ded737381bc6998d63e467607ea5f6f6592f8073"
+      - name: Compare sequential and simultaneous deletion snapshots
+        run: |
+          set -o pipefail
+          go test -v -race -tags deletion_snapshot_diagnostic ./server/handlers -run '^TestDeletionSnapshot(Sequential|Concurrent)References$' -count=1 2>&1 | tee concurrent-deletion.log
+      - name: Preserve diagnostic output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: concurrent-deletion-output
+          path: concurrent-deletion.log
+          retention-days: 7
