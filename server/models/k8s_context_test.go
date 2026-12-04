@@ -98,6 +98,31 @@ func TestFlushMeshSyncDataEmptyUserIDAndNilMesheryInstanceID(t *testing.T) {
 	})
 }
 
+// TestFlushMeshSyncDataMissingContextWarningWithAndWithoutCancellation
+// characterizes the current warning independently of the lifetime of the
+// initiating request. This is diagnostic coverage, not a deletion fix.
+func TestFlushMeshSyncDataMissingContextWarningWithAndWithoutCancellation(t *testing.T) {
+	k8sCtx := K8sContext{ID: "ctx-1", Name: "cluster-a", Server: "https://k8s.example.com"}
+	for _, cancelled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cancelled=%t", cancelled), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if cancelled {
+				cancel()
+			}
+			provider := &flushFakeProvider{}
+			FlushMeshSyncData(ctx, k8sCtx, provider, nil, "", nil, nil)
+			if len(provider.persistedEvents) != 1 {
+				t.Fatalf("expected one persisted event, got %d", len(provider.persistedEvents))
+			}
+			event := provider.persistedEvents[0]
+			if event.Severity != events.Error || event.Description != "No Kubernetes context specified, please choose a context from context switcher" {
+				t.Fatalf("unexpected event: %v / %s", event.Severity, event.Description)
+			}
+		})
+	}
+}
+
 // TestFlushMeshSyncDataMixedNilAndPopulatedServerIDs verifies that the refcount loop
 // correctly skips nil entries while still counting non-nil ones, and that no panic
 // occurs when both nil and populated KubernetesServerID values are present.
