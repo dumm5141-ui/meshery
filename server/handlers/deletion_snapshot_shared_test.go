@@ -45,9 +45,9 @@ func TestDeletionSnapshotSequentialReferences(t *testing.T) {
 	}).Error)
 	deleteAndFlush := func(target models.K8sContext) {
 		t.Helper()
-		snapshot, err := loadContextsForDeletion(provider, "")
-		require.NoError(t, err)
 		id := uuid.FromStringOrNil(target.ConnectionID)
+		snapshot, err := loadContextsForStatusDeletion(provider, "", id)
+		require.NoError(t, err)
 		_, err = provider.UpdateConnectionById("", &connections.ConnectionPayload{
 			ID: id, Status: connections.DELETED,
 		}, id.String())

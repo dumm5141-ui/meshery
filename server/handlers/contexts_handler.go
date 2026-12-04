@@ -318,12 +318,20 @@ func (h *Handler) DeleteContext(w http.ResponseWriter, req *http.Request, _ *mod
 func loadContextsForDeletion(provider interface {
 	GetK8sContexts(token, page, pageSize, search, order, status string, withCredentials bool) ([]byte, error)
 }, token string) ([]*models.K8sContext, error) {
+	return loadContextSnapshotByStatus(provider, token, "")
+}
+
+// loadContextSnapshotByStatus validates completeness for both unfiltered and
+// status-specific context snapshots.
+func loadContextSnapshotByStatus(provider interface {
+	GetK8sContexts(token, page, pageSize, search, order, status string, withCredentials bool) ([]byte, error)
+}, token, status string) ([]*models.K8sContext, error) {
 	const pageSize = 100
 	var contexts []*models.K8sContext
 	var expectedTotal int
 	seen := make(map[string]struct{})
 	for page := 0; ; page++ {
-		data, err := provider.GetK8sContexts(token, strconv.Itoa(page), strconv.Itoa(pageSize), "", "", "", true)
+		data, err := provider.GetK8sContexts(token, strconv.Itoa(page), strconv.Itoa(pageSize), "", "", status, true)
 		if err != nil {
 			return nil, err
 		}
