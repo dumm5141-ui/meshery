@@ -43,3 +43,6 @@ Tracking only; never merge this branch or base contribution PRs on it.
 
 ## 2026-12-04 — cycle 103
 - #24982 is open/unassigned but matching PR #24987 now exists, with documentation-only correction and contributor-reported verification. Exclude to avoid duplicate contribution. Related #24979 remains open. No local testing performed in this cycle; prior isolated worktree checks do not constitute full Husky validation. Optics #1603 still open, mergeable, head 0810a9bb4d984592ef2403918ae5709714eb0a74; GitHub check runs refreshed: 15 success, 1 skipped (playwright-sample), no failures or pending. No upstream code or notification changes.
+
+## 2026-12-04 — cycle 107
+- #24954/#24937/#24924/#24915 have matching PRs #24955/#24939/#24925/#24943 (statuses not individually checked). #24930 exact PR search empty; issue explicitly follows #24920, confirmed open and unmerged. Current dashboard.go still dereferences endpoint.External after failed internal TCP check, before updating context config. Defer independent follow-up until #24920 resolves; no code or tests attempted. Actual container command verified Go 1.23.2, git/node/npm available; pnpm/cargo/rustc/psql/no-mistakes not on PATH. git ls-remote https://github.com/meshery/meshery.git HEAD failed DNS, exit 128. Optics #1603 remains open/mergeable, same head. No new upstream PR or notification automation changes.
