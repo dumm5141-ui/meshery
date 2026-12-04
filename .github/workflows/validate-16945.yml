@@ -1,0 +1,35 @@
+name: Validate Kubernetes deletion snapshot (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-sync-cycle-363]
+permissions:
+  contents: read
+jobs:
+  server-handler-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 799a7ee6b549282a221778bb880d308cdd60abeb
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "799a7ee6b549282a221778bb880d308cdd60abeb"
+      - name: Run connection update regression
+        run: go test -v --short ./server/handlers -race -run '^TestUpdateConnectionByID' -count=1
+      - name: Run native server tests
+        run: |
+          go test -json --short ./server/... -race -coverprofile=server-coverage.txt -covermode=atomic | tee server-test-output.json
+          exit "${PIPESTATUS[0]}"
+      - name: Preserve server test output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: server-test-output
+          path: |
+            server-test-output.json
+            server-coverage.txt
+          retention-days: 7
