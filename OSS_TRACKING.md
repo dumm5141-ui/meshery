@@ -27,3 +27,7 @@ Tracking only; never merge this branch or base contribution PRs on it.
 ## 2026-12-04 — revised workflow
 - User removed the maintainer-authorship eligibility restriction; all issue authors may qualify. Repository-specific approval, no duplicate/claimed work, independent PR base, tests and CI gates remain unchanged.
 - The hourly schedule is read-only PR status notification; no repository writes, implementation, CI triggers, reviews or tracking updates from the schedule. Implementation, validation and PR creation are separate interactive work.
+
+## 2026-12-04 — cycle 20: Meshery merge gate
+- #24593 has PR #24600; #24608 #24610/#24676/#24812; #24695 #24696; #24947 #24948; #24153 #24154. First 100 open PRs also show extensive overlap for recent CLI/UI issues. #22630 #22631, #23163 #23164 pending maintainer handoff, #18545/#11028 other contributors requested work, #14742 maintainer put on hold.
+- Current AGENTS.md lines 1–11 and 508–516 require functional PRs to be raised through no-mistakes with head-bound review/test/document attestation; docs-only and CI-only exemptions exist. DCO sign-off required. Local command -v no-mistakes returned nothing, git ls-remote failed DNS; Go installed. Do not bypass or fabricate attestation. Functional contributions blocked here until compliant toolchain is available. No source patch or upstream PR.
