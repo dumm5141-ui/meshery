@@ -1,0 +1,45 @@
+name: Validate refreshed Kubernetes deletion references (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-concurrent-fix-cycle-409]
+permissions:
+  contents: read
+jobs:
+  concurrent-deletion-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 1a78f3ab80a73575920648ed6e97dabad6af4b48
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "1a78f3ab80a73575920648ed6e97dabad6af4b48"
+      - name: Verify sequential and simultaneous deletion cleanup
+        run: go test -v -race -tags deletion_snapshot_diagnostic ./server/handlers -run '^TestDeletionSnapshot(Sequential|Concurrent)References$' -count=1
+      - name: Create disposable Kind cluster
+        uses: helm/kind-action@v1.13.0
+        with:
+          cluster_name: connection-delete
+      - name: Verify original deletion warning regression
+        run: go test -v -race -tags kind_integration ./server/handlers -run '^TestKindConnectionDeletionSnapshot$' -count=1
+      - name: Run focused handler regressions
+        run: go test -v -race --short ./server/handlers -run '^(TestUpdateConnectionByID|TestLoadContextsForDeletion)' -count=1
+      - name: Run focused cleanup regressions
+        run: go test -v -race --short ./server/models -run '^TestFlushMeshSyncData' -count=1
+      - name: Run full native server tests
+        run: |
+          set -o pipefail
+          go test -json --short ./server/... -race -coverprofile=server-coverage.txt -covermode=atomic | tee server-test-output.json
+      - name: Preserve server test output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: refreshed-deletion-output
+          path: |
+            server-test-output.json
+            server-coverage.txt
+          retention-days: 7
