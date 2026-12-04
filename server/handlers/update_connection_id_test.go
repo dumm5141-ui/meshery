@@ -143,6 +143,39 @@ func TestUpdateConnectionByIDDeletedReturnsDetails(t *testing.T) {
 	assert.Equal(t, connections.DELETED, response.Status)
 }
 
+// deletionSnapshotFailureProvider fails the pre-deletion context snapshot.
+type deletionSnapshotFailureProvider struct {
+	models.Provider
+	snapshotCalls int
+}
+
+func (p *deletionSnapshotFailureProvider) GetK8sContexts(_, _, _, _, _, status string, _ bool) ([]byte, error) {
+	p.snapshotCalls++
+	if status != "" {
+		return nil, errors.New("deletion snapshot must be unfiltered")
+	}
+	return nil, errors.New("context listing unavailable")
+}
+
+// TestUpdateConnectionByIDDeletionSnapshotFailurePreservesStatus checks that
+// cleanup cannot silently proceed after a failed context snapshot.
+func TestUpdateConnectionByIDDeletionSnapshotFailurePreservesStatus(t *testing.T) {
+	h, provider := newDeleteConnectionFixture(t)
+	saved, err := provider.ConnectionPersister.SaveConnection(&connections.Connection{
+		Name: "cluster", Kind: "kubernetes", ConnectionType: "platform", Status: connections.CONNECTED,
+	})
+	require.NoError(t, err)
+	wrapped := &deletionSnapshotFailureProvider{Provider: provider}
+
+	rec := putConnectionBody(h, wrapped, saved.ID.String(), `{"status":"deleted"}`)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+	assert.Equal(t, 1, wrapped.snapshotCalls)
+	got, err := provider.ConnectionPersister.GetConnection(saved.ID, "")
+	require.NoError(t, err)
+	assert.Equal(t, connections.CONNECTED, got.Status)
+}
+
 // TestUpdateConnectionByIDBodyIDDoesNotRedirect checks that the URL id is the
 // authority for the update: a body carrying a different non-nil id must not
 // redirect the update onto that other connection.
