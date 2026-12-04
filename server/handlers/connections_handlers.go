@@ -672,6 +672,21 @@ func (h *Handler) UpdateConnectionById(w http.ResponseWriter, req *http.Request,
 		statusCtx = machines.WithPriorStatus(statusCtx, existing.Status)
 	}
 
+	// Capture the unfiltered context list before changing the status to deleted.
+	// The asynchronous flush may otherwise see only connected contexts, after
+	// the selected connection has disappeared from that list. Use the same
+	// snapshot and failure handling as DeleteContext.
+	if connection.Status == connections.DELETED && existing != nil && strings.EqualFold(existing.Kind, "kubernetes") {
+		contexts, listErr := loadContextsForDeletion(provider, token)
+		if listErr != nil {
+			handlerErr := ErrGetK8sContexts(listErr)
+			h.log.Error(handlerErr)
+			writeMeshkitError(w, handlerErr, http.StatusInternalServerError)
+			return
+		}
+		statusCtx = context.WithValue(statusCtx, models.AllKubeClusterKey, contexts)
+	}
+
 	// The URL identifies the connection being updated: a body carrying a
 	// different non-nil id must not redirect the update onto another row (or
 	// create one under it). Both providers only fall back to the URL id when
