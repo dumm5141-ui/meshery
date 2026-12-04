@@ -1,0 +1,87 @@
+diff --git a/ui/components/connections/ConnectionTable.test.tsx b/ui/components/connections/ConnectionTable.test.tsx
+--- a/ui/components/connections/ConnectionTable.test.tsx
++++ b/ui/components/connections/ConnectionTable.test.tsx
+@@ -1,5 +1,6 @@
+-import React from 'react';
+-import { render, screen, waitFor } from '@testing-library/react';
+-import userEvent from '@testing-library/user-event';
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import ConnectionTable from './ConnectionTable';
++import React from 'react';
++import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
++import userEvent from '@testing-library/user-event';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import ConnectionTable from './ConnectionTable';
++import { useConnectionActions } from './ConnectionTable.hooks';
+@@ -362,2 +363,69 @@
+-  it('hydrates search from a string router query and passes it to the connections query', async () => {
+-    router.query = { con_q: 'cluster-a' };
++  it('identifies the single deleted connection from the server response', async () => {
++    updateConnectionByIdMutator.mockImplementationOnce(() => ({
++      unwrap: () => Promise.resolve({ id: 'connection-1', name: 'server-cluster-a' }),
++    }));
++    const { result } = renderHook(() => useConnectionActions({ organizationId: 'org-1' }));
++
++    await act(async () => {
++      await result.current.updateConnectionStatus('connection-1', 'deleted');
++    });
++
++    expect(updateConnectionByIdMutator).toHaveBeenCalledWith({
++      connectionId: 'connection-1',
++      body: { status: 'deleted' },
++    });
++    expect(notify).toHaveBeenCalledWith(
++      expect.objectContaining({
++        message: 'Connection deleted: server-cluster-a',
++        event_type: expect.objectContaining({ type: 'success' }),
++      }),
++    );
++  });
++
++  it('uses the requested ID when the deletion response has no body', async () => {
++    updateConnectionByIdMutator.mockImplementationOnce(() => ({
++      unwrap: () => Promise.resolve(undefined),
++    }));
++    const { result } = renderHook(() => useConnectionActions({ organizationId: 'org-1' }));
++
++    await act(async () => {
++      await result.current.updateConnectionStatus('connection-1', 'deleted');
++    });
++
++    expect(notify).toHaveBeenCalledWith(
++      expect.objectContaining({ message: 'Connection deleted: connection-1' }),
++    );
++  });
++
++  it('preserves the generic notification for non-deletion status changes', async () => {
++    const { result } = renderHook(() => useConnectionActions({ organizationId: 'org-1' }));
++
++    await act(async () => {
++      await result.current.updateConnectionStatus('connection-1', 'ignored');
++    });
++
++    expect(notify).toHaveBeenCalledWith(
++      expect.objectContaining({ message: 'Connection status updated' }),
++    );
++  });
++
++  it('does not announce deletion when the mutation fails', async () => {
++    updateConnectionByIdMutator.mockImplementationOnce(() => ({
++      unwrap: () => Promise.reject(new Error('server error')),
++    }));
++    const { result } = renderHook(() => useConnectionActions({ organizationId: 'org-1' }));
++
++    await act(async () => {
++      await result.current.updateConnectionStatus('connection-1', 'deleted');
++    });
++
++    expect(notify).toHaveBeenCalledWith(
++      expect.objectContaining({ event_type: expect.objectContaining({ type: 'error' }) }),
++    );
++    expect(notify).not.toHaveBeenCalledWith(
++      expect.objectContaining({ event_type: expect.objectContaining({ type: 'success' }) }),
++    );
++  });
++
++  it('hydrates search from a string router query and passes it to the connections query', async () => {
++    router.query = { con_q: 'cluster-a' };
