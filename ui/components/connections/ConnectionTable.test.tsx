@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConnectionTable from './ConnectionTable';
+import { useConnectionActions } from './ConnectionTable.hooks';
 
 const notify = vi.fn();
 const push = vi.fn();
@@ -515,8 +516,37 @@ describe('ConnectionTable', () => {
     });
   });
 
+  it('identifies a single deleted connection using the server response', async () => {
+    updateConnectionByIdMutator.mockImplementation(() => ({
+      unwrap: () => Promise.resolve({ id: 'connection-1', name: 'server-cluster' }),
+    }));
+    const { result } = renderHook(() => useConnectionActions({ organizationId: 'org-1' }));
+    await act(async () => {
+      await result.current.updateConnectionStatus('connection-1', 'deleted');
+    });
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'Connection deleted: server-cluster',
+        event_type: expect.objectContaining({ type: 'success' }),
+      }),
+    );
+  });
+
+  it('keeps the generic message for a non-delete status update', async () => {
+    const { result } = renderHook(() => useConnectionActions({ organizationId: 'org-1' }));
+    await act(async () => {
+      await result.current.updateConnectionStatus('connection-1', 'connected');
+    });
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Connection status updated' }),
+    );
+  });
+
   it('deletes the selected connections through the toolbar action', async () => {
     const user = userEvent.setup();
+    updateConnectionByIdMutator.mockImplementation(({ connectionId }) => ({
+      unwrap: () => Promise.resolve({ id: connectionId, name: `server-${connectionId}` }),
+    }));
 
     render(<ConnectionTable />);
 
@@ -554,7 +584,7 @@ describe('ConnectionTable', () => {
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: '2 Connections deleted',
+          message: '2 Connections deleted: server-connection-1, server-connection-2',
           event_type: expect.objectContaining({ type: 'success' }),
         }),
       );
@@ -570,8 +600,8 @@ describe('ConnectionTable', () => {
     // First call rejects (network error), second succeeds.
     updateConnectionByIdMutator
       .mockImplementationOnce(() => ({ unwrap: () => Promise.reject(new Error('server error')) }))
-      .mockImplementationOnce(({ connectionId, body }) => ({
-        unwrap: () => Promise.resolve({ connectionId, body }),
+      .mockImplementationOnce(({ connectionId }) => ({
+        unwrap: () => Promise.resolve({ id: connectionId, name: 'server-cluster-b' }),
       }));
 
     render(<ConnectionTable />);
@@ -587,7 +617,7 @@ describe('ConnectionTable', () => {
       // 1 success, 1 failure → both notifications fired.
       expect(notify).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: '1 Connection deleted',
+          message: '1 Connection deleted: server-cluster-b',
           event_type: expect.objectContaining({ type: 'success' }),
         }),
       );

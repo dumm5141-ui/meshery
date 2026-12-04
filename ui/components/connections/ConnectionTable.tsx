@@ -33,6 +33,7 @@ import {
   ACTION_TYPES,
   CONNECTION_DOCS_URL,
   ENVIRONMENT_DOCS_URL,
+  getDeletedConnectionLabel,
   getErrorMessage,
   toServerSortOrder,
   toUiSortOrder,
@@ -389,8 +390,7 @@ const ConnectionTable = ({
 
       if (confirmed) {
         // Use the raw mutator here so Promise.allSettled can handle
-        // success and failure for each deletion. Keep updateConnectionStatus
-        // unchanged for single-connection actions.
+        // success and failure for each deletion.
         const results = await Promise.allSettled(
           selectedConnections.map(({ id }) =>
             updateConnectionByIdMutator({
@@ -400,12 +400,17 @@ const ConnectionTable = ({
           ),
         );
 
-        const successCount = results.filter((r) => r.status === 'fulfilled').length;
+        const deletedLabels = results.flatMap((result, index) =>
+          result.status === 'fulfilled'
+            ? [getDeletedConnectionLabel(result.value, selectedConnections[index].id)]
+            : [],
+        );
+        const successCount = deletedLabels.length;
         const failureCount = results.filter((r) => r.status === 'rejected').length;
 
         if (successCount > 0) {
           notify({
-            message: `${successCount} Connection${successCount > 1 ? 's' : ''} deleted`,
+            message: `${successCount} Connection${successCount > 1 ? 's' : ''} deleted: ${deletedLabels.join(', ')}`,
             event_type: EVENT_TYPES.SUCCESS,
           });
         }

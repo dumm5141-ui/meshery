@@ -7,7 +7,8 @@ import {
 import { useUpdateConnectionByIdMutation } from '@/rtk-query/connection';
 import { useNotification } from '../../utils/hooks/useNotification';
 import { EVENT_TYPES } from '../../lib/event-types';
-import { ACTION_TYPES, getErrorMessage } from './ConnectionTable.constants';
+import { CONNECTION_STATES } from '../../utils/Enum';
+import { ACTION_TYPES, getDeletedConnectionLabel, getErrorMessage } from './ConnectionTable.constants';
 
 type UseConnectionActionsArgs = {
   organizationId?: string;
@@ -98,13 +99,16 @@ export const useConnectionActions = ({ organizationId }: UseConnectionActionsArg
   const updateConnectionStatus = useCallback(
     async (connectionId: string, newStatus: string) => {
       try {
-        await updateConnectionByIdMutator({
+        const response = await updateConnectionByIdMutator({
           connectionId,
           body: { status: newStatus },
         }).unwrap();
 
         notify({
-          message: `Connection status updated`,
+          message:
+            newStatus === CONNECTION_STATES.DELETED
+              ? `Connection deleted: ${getDeletedConnectionLabel(response, connectionId)}`
+              : 'Connection status updated',
           event_type: EVENT_TYPES.SUCCESS,
         });
       } catch (error) {

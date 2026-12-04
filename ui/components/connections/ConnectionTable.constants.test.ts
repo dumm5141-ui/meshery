@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getDeletedConnectionLabel,
   getTransitionDescription,
   toServerSortOrder,
   toUiSortOrder,
   type ConnectionTransitionMap,
 } from './ConnectionTable.constants';
+
+describe('getDeletedConnectionLabel', () => {
+  it('uses the trimmed name from the matching server response', () => {
+    expect(getDeletedConnectionLabel({ id: 'a', name: ' server-name ' }, 'a')).toBe('server-name');
+  });
+
+  it('falls back to the requested ID for missing, blank or mismatched responses', () => {
+    expect(getDeletedConnectionLabel(undefined, 'a')).toBe('a');
+    expect(getDeletedConnectionLabel({ id: 'a', name: ' ' }, 'a')).toBe('a');
+    expect(getDeletedConnectionLabel({ id: 'b', name: 'other' }, 'a')).toBe('a');
+    expect(getDeletedConnectionLabel({ id: 'a', name: 42 }, 'a')).toBe('a');
+  });
+});
 
 describe('getTransitionDescription', () => {
   const transitionMap: ConnectionTransitionMap = {
