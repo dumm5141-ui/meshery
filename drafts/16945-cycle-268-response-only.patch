@@ -1,0 +1,41 @@
+diff --git a/server/handlers/connections_handlers.go b/server/handlers/connections_handlers.go
+--- a/server/handlers/connections_handlers.go
++++ b/server/handlers/connections_handlers.go
+@@ -714,4 +714,14 @@
+ 	h.persistAndPublish(provider, token, userID, event)
+ 	h.log.Info(description)
+-	w.WriteHeader(http.StatusOK)
++	response, err := json.Marshal(updatedConnection)
++	if err != nil {
++		h.log.Error(models.ErrEncoding(err, obj))
++		writeMeshkitError(w, models.ErrEncoding(err, obj), http.StatusInternalServerError)
++		return
++	}
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(http.StatusOK)
++	if _, err := w.Write(response); err != nil {
++		h.log.Error(err)
++	}
+ }
+diff --git a/server/handlers/update_connection_id_test.go b/server/handlers/update_connection_id_test.go
+--- a/server/handlers/update_connection_id_test.go
++++ b/server/handlers/update_connection_id_test.go
+@@ -3,4 +3,5 @@
+ import (
+ 	"context"
++	"encoding/json"
+ 	"errors"
+ 	"net/http"
+@@ -116,5 +117,11 @@
+ 	rec := putConnection(h, provider, saved.ID.String())
+ 
+-	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
++	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
++	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
++	var response connections.Connection
++	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
++	assert.Equal(t, saved.ID, response.ID)
++	assert.Equal(t, "renamed", response.Name)
++	assert.Equal(t, "prometheus", response.Kind)
+ 	got, err := provider.ConnectionPersister.GetConnection(saved.ID, "")
+ 	require.NoError(t, err)
