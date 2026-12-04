@@ -1,0 +1,31 @@
+name: Characterize sequential Kubernetes deletion (fork only)
+on:
+  pull_request:
+    branches: [validation/16945-snapshot-cycle-375]
+permissions:
+  contents: read
+jobs:
+  sequential-deletion-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: c20fe7bd5896a737024712c4c29f840915e2137e
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact diagnostic candidate
+        run: test "$(git rev-parse HEAD)" = "c20fe7bd5896a737024712c4c29f840915e2137e"
+      - name: Run sequential deletion regression and report outcome
+        run: |
+          set -o pipefail
+          go test -v -race -tags deletion_snapshot_diagnostic ./server/handlers -run '^TestDeletionSnapshotSequentialReferences$' -count=1 2>&1 | tee sequential-deletion.log
+      - name: Preserve diagnostic output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: sequential-deletion-output
+          path: sequential-deletion.log
+          retention-days: 7
