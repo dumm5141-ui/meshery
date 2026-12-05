@@ -31,6 +31,7 @@ import (
 
 	meshkitkube "github.com/meshery/meshkit/utils/kubernetes"
 	apiCorev1 "k8s.io/api/core/v1"
+	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -219,61 +220,67 @@ mesheryctl system logs meshery
 			}
 
 			utils.Log.Info("Starting Meshery logging...")
-			wg := &sync.WaitGroup{}
-
-			// List all the pods similar to kubectl get pods -n MesheryNamespace
-			for _, pod := range podList.Items {
-
-				// Get the values from the pod status
-				name := pod.GetName()
-
-				// Only print the logs from the required pods
-				if len(requiredPodsMap) > 0 {
-					_, ok := requiredPodsMap[name]
-					if !ok {
-						continue
-					}
-				}
-
-				// If a pod has multiple containers, get the logs from all the containers
-				for container := range pod.Spec.Containers {
-					containerName := pod.Spec.Containers[container].Name
-
-					// Get the logs from a container within the pod
-					podLogOpts := apiCorev1.PodLogOptions{
-						Container: containerName,
-						Follow:    systemLogsFlags.Follow,
-					}
-
-					req := client.KubeClient.CoreV1().Pods(utils.MesheryNamespace).GetLogs(name, &podLogOpts)
-
-					logs, err := req.Stream(context.TODO())
-					if err != nil {
-						return err
-					}
-					if !systemLogsFlags.Follow {
-						logBuf, err := io.ReadAll(logs)
-						_ = logs.Close()
-						if err != nil {
-							return utils.ErrReadResponseBody(err)
-						}
-						printLogs(string(logBuf), formatLogSource(name, containerName))
-					} else {
-						wg.Add(1)
-						go func(stream io.ReadCloser, source string) {
-							defer wg.Done()
-							defer func() { _ = stream.Close() }()
-							if err := printLogStream(stream, source); err != nil {
-								utils.Log.Errorf("error occurred while processing logs %v", err)
-							}
-						}(logs, formatLogSource(name, containerName))
-					}
-				}
-			}
-			wg.Wait()
+			return streamKubernetesLogs(cmd.Context(), client.KubeClient.CoreV1().Pods(utils.MesheryNamespace), podList.Items, requiredPodsMap, systemLogsFlags.Follow)
 		}
 		return nil
 	},
+}
+
+// streamKubernetesLogs keeps every opened stream tied to the command lifecycle.
+func streamKubernetesLogs(ctx context.Context, pods typedcorev1.PodInterface, podList []apiCorev1.Pod, requiredPodsMap map[string]string, follow bool) error {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer func() {
+		// An error opening a later stream must also stop the earlier readers.
+		cancel()
+		wg.Wait()
+	}()
+
+	for _, pod := range podList {
+		name := pod.GetName()
+		if len(requiredPodsMap) > 0 {
+			if _, ok := requiredPodsMap[name]; !ok {
+				continue
+			}
+		}
+
+		for _, container := range pod.Spec.Containers {
+			containerName := container.Name
+			podLogOpts := apiCorev1.PodLogOptions{
+				Container: containerName,
+				Follow:    follow,
+			}
+			logs, err := pods.GetLogs(name, &podLogOpts).Stream(ctx)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return err
+			}
+			if !follow {
+				logBuf, err := io.ReadAll(logs)
+				_ = logs.Close()
+				if err != nil {
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					return utils.ErrReadResponseBody(err)
+				}
+				printLogs(string(logBuf), formatLogSource(name, containerName))
+			} else {
+				wg.Add(1)
+				go func(stream io.ReadCloser, source string) {
+					defer wg.Done()
+					defer func() { _ = stream.Close() }()
+					if err := printLogStream(stream, source); err != nil && ctx.Err() == nil {
+						utils.Log.Errorf("error occurred while processing logs %v", err)
+					}
+				}(logs, formatLogSource(name, containerName))
+			}
+		}
+	}
+	wg.Wait()
+	return ctx.Err()
 }
 
 func init() {

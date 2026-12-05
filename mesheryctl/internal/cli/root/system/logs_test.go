@@ -14,7 +14,19 @@
 
 package system
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	apiCorev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+)
 
 func TestIsPodRequired(t *testing.T) {
 	type args struct {
@@ -57,5 +69,70 @@ func TestFormatLogSource(t *testing.T) {
 	want := "meshery-server-abc/meshery"
 	if got != want {
 		t.Fatalf("formatLogSource() = %q, want %q", got, want)
+	}
+}
+
+func TestStreamKubernetesLogsCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		follow bool
+	}{
+		{name: "snapshot"},
+		{name: "follow", follow: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			started := make(chan struct{})
+			stopped := make(chan struct{})
+			release := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(stopped)
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				close(started)
+				select {
+				case <-r.Context().Done():
+				case <-release:
+				}
+			}))
+			defer server.Close()
+			defer close(release)
+
+			client, err := kubernetes.NewForConfig(&rest.Config{Host: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pods := []apiCorev1.Pod{{
+				ObjectMeta: metav1.ObjectMeta{Name: "meshery"},
+				Spec: apiCorev1.PodSpec{Containers: []apiCorev1.Container{
+					{Name: "meshery"},
+				}},
+			}}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				result <- streamKubernetesLogs(ctx, client.CoreV1().Pods("meshery"), pods, nil, tc.follow)
+			}()
+
+			select {
+			case <-started:
+			case <-time.After(10 * time.Second):
+				t.Fatal("log request did not start")
+			}
+			cancel()
+			select {
+			case err := <-result:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("expected context cancellation, got %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("log command did not stop after cancellation")
+			}
+			select {
+			case <-stopped:
+			case <-time.After(10 * time.Second):
+				t.Fatal("server did not observe stream cancellation")
+			}
+		})
 	}
 }
