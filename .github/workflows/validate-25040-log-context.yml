@@ -11,19 +11,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 887f06162db65b6c776eb4cca193b018c4ede54f
+          ref: b1635497574d737b2dc7f92d7bf8d0f3c5c60da4
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Confirm exact candidate
-        run: test "$(git rev-parse HEAD)" = "887f06162db65b6c776eb4cca193b018c4ede54f"
+        run: test "$(git rev-parse HEAD)" = "b1635497574d737b2dc7f92d7bf8d0f3c5c60da4"
       - name: Check Go formatting
         run: test -z "$(gofmt -l mesheryctl/internal/cli/root/system/logs.go mesheryctl/internal/cli/root/system/logs_test.go)"
       - name: Run cancellation and existing log regressions
         run: |
           set -o pipefail
-          go test -v -race -short ./mesheryctl/internal/cli/root/system -run '^Test(StreamKubernetesLogsCancellation|IsPodRequired|FormatLogSource)$' -count=1 2>&1 | tee log-context.log
+          go test -v -race -short ./mesheryctl/internal/cli/root/system -run '^Test(StreamKubernetesLogsCancellation|StreamKubernetesLogsOpenFailure|IsPodRequired|FormatLogSource)$' -count=1 2>&1 | tee log-context.log
       - name: Preserve diagnostic output
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
