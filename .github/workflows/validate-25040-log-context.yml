@@ -1,0 +1,33 @@
+name: Kubernetes log cancellation regression (fork only)
+on:
+  pull_request:
+    branches: [validation/25040-log-context]
+permissions:
+  contents: read
+jobs:
+  log-context-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 887f06162db65b6c776eb4cca193b018c4ede54f
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "887f06162db65b6c776eb4cca193b018c4ede54f"
+      - name: Check Go formatting
+        run: test -z "$(gofmt -l mesheryctl/internal/cli/root/system/logs.go mesheryctl/internal/cli/root/system/logs_test.go)"
+      - name: Run cancellation and existing log regressions
+        run: |
+          set -o pipefail
+          go test -v -race -short ./mesheryctl/internal/cli/root/system -run '^Test(StreamKubernetesLogsCancellation|IsPodRequired|FormatLogSource)$' -count=1 2>&1 | tee log-context.log
+      - name: Preserve diagnostic output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: log-context-output
+          path: log-context.log
+          retention-days: 7
