@@ -23,6 +23,7 @@ import (
 	"time"
 
 	apiCorev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -134,5 +135,63 @@ func TestStreamKubernetesLogsCancellation(t *testing.T) {
 				t.Fatal("server did not observe stream cancellation")
 			}
 		})
+	}
+}
+
+func TestStreamKubernetesLogsOpenFailure(t *testing.T) {
+	firstStopped := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("container") {
+		case "first":
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				close(firstStopped)
+			case <-release:
+			}
+		case "second":
+			http.Error(w, "forbidden", http.StatusForbidden)
+		default:
+			http.Error(w, "unexpected container", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+
+	client, err := kubernetes.NewForConfig(&rest.Config{Host: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pods := []apiCorev1.Pod{{
+		ObjectMeta: metav1.ObjectMeta{Name: "meshery"},
+		Spec: apiCorev1.PodSpec{Containers: []apiCorev1.Container{
+			{Name: "first"},
+			{Name: "second"},
+		}},
+	}}
+	result := make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		result <- streamKubernetesLogs(ctx, client.CoreV1().Pods("meshery"), pods, nil, true)
+	}()
+
+	select {
+	case err := <-result:
+		if !apierrors.IsForbidden(err) {
+			t.Fatalf("expected forbidden response from second container, got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("log command did not return after second stream failed")
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("unexpected parent context cancellation: %v", ctx.Err())
+	}
+	select {
+	case <-firstStopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("first stream remained open after second stream failed")
 	}
 }
