@@ -89,7 +89,8 @@ jobs:
         run: |
           set -o pipefail
           export MESHERY_4777_PUBLISHED_CHART_DIR="$RUNNER_TEMP/meshery-4777-published"
-          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator
+          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator$' -count=1 2>&1 | tee helm-published.log
+      - name: Preserve Kind test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
@@ -98,12 +99,4 @@ jobs:
             helm-kind.log
             helm-published.log
             published-charts.sha256
-          retention-days: 7
- -count=1 2>&1 | tee helm-published.log
-      - name: Preserve Kind test evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: helm-kind-validation
-          path: helm-kind.log
           retention-days: 7
