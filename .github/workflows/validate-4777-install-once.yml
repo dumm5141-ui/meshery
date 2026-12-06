@@ -39,3 +39,40 @@ jobs:
             helm-regressions.log
             system-package.log
           retention-days: 7
+  kind-release-preservation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 1c57b727111484e1783913eca1ded521db6f5f10
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify exact integration candidate and formatting
+        run: |
+          test "$(git rev-parse HEAD)" = "1c57b727111484e1783913eca1ded521db6f5f10"
+          test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start_helm_kind_test.go)"
+      - name: Create disposable Kind cluster
+        uses: helm/kind-action@v1.13.0
+        with:
+          cluster_name: meshery-4777
+      - name: Install Helm CLI
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.20.2
+      - name: Run live Helm storage and ownership regression
+        env:
+          MESHERY_4777_DISPOSABLE_KIND: '1'
+        run: |
+          set -o pipefail
+          helm version
+          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$' -count=1 2>&1 | tee helm-kind.log
+      - name: Preserve Kind test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: helm-kind-validation
+          path: helm-kind.log
+          retention-days: 7
