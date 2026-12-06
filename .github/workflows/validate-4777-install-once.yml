@@ -45,14 +45,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 1c57b727111484e1783913eca1ded521db6f5f10
+          ref: 322b4753e4cbd4040af74037c769db08b9198fdb
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Verify exact integration candidate and formatting
         run: |
-          test "$(git rev-parse HEAD)" = "1c57b727111484e1783913eca1ded521db6f5f10"
+          test "$(git rev-parse HEAD)" = "322b4753e4cbd4040af74037c769db08b9198fdb"
           test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start_helm_kind_test.go)"
       - name: Create disposable Kind cluster
         uses: helm/kind-action@v1.13.0
@@ -69,6 +69,37 @@ jobs:
           set -o pipefail
           helm version
           go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$' -count=1 2>&1 | tee helm-kind.log
+      - name: Retrieve exact published chart versions matching source
+        run: |
+          set -euxo pipefail
+          dir="$RUNNER_TEMP/meshery-4777-published"
+          mkdir -p "$dir"
+          helm repo add meshery https://meshery.io/charts/
+          helm repo update
+          helm pull meshery/meshery --version 0.7.0 --destination "$dir"
+          helm pull meshery/meshery-operator --version 1.0.6 --destination "$dir"
+          mv "$dir/meshery-0.7.0.tgz" "$dir/meshery.tgz"
+          mv "$dir/meshery-operator-1.0.6.tgz" "$dir/meshery-operator.tgz"
+          sha256sum "$dir/"*.tgz | tee published-charts.sha256
+          helm show chart "$dir/meshery.tgz"
+          helm show chart "$dir/meshery-operator.tgz"
+      - name: Validate published charts with standalone operator already installed
+        env:
+          MESHERY_4777_DISPOSABLE_KIND: '1'
+        run: |
+          set -o pipefail
+          export MESHERY_4777_PUBLISHED_CHART_DIR="$RUNNER_TEMP/meshery-4777-published"
+          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: helm-kind-validation
+          path: |
+            helm-kind.log
+            helm-published.log
+            published-charts.sha256
+          retention-days: 7
+ -count=1 2>&1 | tee helm-published.log
       - name: Preserve Kind test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
