@@ -199,7 +199,7 @@ func TestApplyHelmChartsKindReleasePreservation(t *testing.T) {
 					t.Fatal("legacy comparison requires published charts and the operator-only scenario")
 				}
 				err := applyHelmChartsWithClient(fixture, ctx, "latest", false, meshkitkube.INSTALL, "", "")
-				if err == nil || !strings.Contains(err.Error(), "failed for Meshery Operator") || !strings.Contains(err.Error(), "cannot reuse a name that is still in use") {
+				if err == nil || !strings.Contains(err.Error(), "failed for Meshery Operator") || !strings.Contains(err.Error(), "cannot re-use a name that is still in use") {
 					t.Fatalf("expected original same-release installation failure, got %v", err)
 				}
 				t.Logf("original install API returned expected error: %v", err)
