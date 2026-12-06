@@ -165,13 +165,25 @@ func TestApplyHelmChartsKindReleasePreservation(t *testing.T) {
 					uid:      meta.UID,
 				}
 			}
+			published := os.Getenv("MESHERY_4777_PUBLISHED_CHART_DIR")
 			charts := map[string]string{}
 			for _, name := range []string{"meshery", "meshery-operator"} {
-				charts[name] = helmKindChart(t, name, "0.2.0")
+				if published == "" {
+					charts[name] = helmKindChart(t, name, "0.2.0")
+				} else {
+					charts[name] = filepath.Join(published, name+".tgz")
+					if _, err := os.Stat(charts[name]); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			before := map[string]releaseState{}
 			for _, name := range tc.existing {
-				helm("install", name, helmKindChart(t, name, "0.1.0"), "--set-string", "marker=keep-existing")
+				if published == "" {
+					helm("install", name, helmKindChart(t, name, "0.1.0"), "--set-string", "marker=keep-existing")
+				} else {
+					helm("install", name, charts[name])
+				}
 				before[name] = snapshot(name)
 			}
 			fixture := helmKindFixtureClient{t: t, client: client, namespace: ns, charts: charts}
