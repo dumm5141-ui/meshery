@@ -45,14 +45,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 174b68842a3e612f2787727a3dab8a519ed9fc7e
+          ref: 30d85f77a44e2db99866960081101b5856663137
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Verify exact integration candidate and formatting
         run: |
-          test "$(git rev-parse HEAD)" = "174b68842a3e612f2787727a3dab8a519ed9fc7e"
+          test "$(git rev-parse HEAD)" = "30d85f77a44e2db99866960081101b5856663137"
           test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start_helm_kind_test.go)"
       - name: Create disposable Kind cluster
         uses: helm/kind-action@v1.13.0
