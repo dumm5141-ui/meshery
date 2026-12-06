@@ -83,6 +83,9 @@ func TestApplyHelmChartsPreservesExistingReleases(t *testing.T) {
 func TestApplyHelmChartsPreservesDifferentVersion(t *testing.T) {
 	for _, existing := range []string{"meshery", "meshery-operator"} {
 		t.Run(existing, func(t *testing.T) {
+			previousLog := utils.Log
+			logs := utils.SetupMeshkitLoggerTesting(t, false)
+			t.Cleanup(func() { utils.Log = previousLog })
 			c := &startHelmClient{
 				deployed:     map[string]bool{existing: true},
 				otherVersion: map[string]bool{existing: true},
@@ -94,6 +97,9 @@ func TestApplyHelmChartsPreservesDifferentVersion(t *testing.T) {
 			missing := "meshery"
 			if existing == missing {
 				missing = "meshery-operator"
+			}
+			if !strings.Contains(logs.String(), existing) || !strings.Contains(logs.String(), "leaving it unchanged") || !strings.Contains(logs.String(), "mesheryctl system update") {
+				t.Fatalf("expected release preservation warning, got %q", logs.String())
 			}
 			if !reflect.DeepEqual(c.newlyInstalled, []string{missing}) {
 				t.Fatalf("unexpected new installs: %v", c.newlyInstalled)
