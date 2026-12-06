@@ -106,6 +106,18 @@ jobs:
           set -o pipefail
           export MESHERY_4777_PUBLISHED_CHART_DIR="$RUNNER_TEMP/meshery-4777-published"
           go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator$' -count=1 2>&1 | tee helm-published.log
+      - name: Recreate disposable cluster for independent baseline
+        run: |
+          set -euo pipefail
+          # Namespace deletion leaves cluster-scoped chart resources behind.
+          # Recreate only the named ephemeral cluster provisioned by this job.
+          kind delete cluster --name meshery-4777
+          kind create cluster --name meshery-4777 --wait 120s
+          kind get kubeconfig --name meshery-4777 > "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig"
+          chmod 600 "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig"
+          test "$(kubectl --kubeconfig "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig" config current-context)" = "kind-meshery-4777"
+          test -z "$(kubectl --kubeconfig "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig" get clusterrole meshery-metrics-reader --ignore-not-found -o name)"
+          rm "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig"
       - name: Compare original MeshKit install API on same published charts
         env:
           MESHERY_4777_DISPOSABLE_KIND: '1'
