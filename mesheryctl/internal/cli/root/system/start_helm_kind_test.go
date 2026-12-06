@@ -20,10 +20,11 @@ import (
 // Substitute minimal local charts and a disposable namespace, but exercise the
 // candidate's real routing and MeshKit's actual Helm storage/installation code.
 type helmKindFixtureClient struct {
-	t         *testing.T
-	client    *meshkitkube.Client
-	namespace string
-	charts    map[string]string
+	t             *testing.T
+	client        *meshkitkube.Client
+	namespace     string
+	charts        map[string]string
+	legacyInstall bool
 }
 
 func (c helmKindFixtureClient) fixture(cfg meshkitkube.ApplyHelmChartConfig) meshkitkube.ApplyHelmChartConfig {
@@ -45,6 +46,10 @@ func (c helmKindFixtureClient) ApplyHelmChart(cfg meshkitkube.ApplyHelmChartConf
 }
 
 func (c helmKindFixtureClient) InstallHelmChartOnce(cfg meshkitkube.ApplyHelmChartConfig, provided func() bool) (meshkitkube.HelmInstallOutcome, error) {
+	// The baseline sends exactly the same config to the original MeshKit install API.
+	if c.legacyInstall {
+		return meshkitkube.HelmInstalled, c.client.ApplyHelmChart(c.fixture(cfg))
+	}
 	return c.client.InstallHelmChartOnce(c.fixture(cfg), provided)
 }
 
@@ -186,8 +191,32 @@ func TestApplyHelmChartsKindReleasePreservation(t *testing.T) {
 				}
 				before[name] = snapshot(name)
 			}
-			fixture := helmKindFixtureClient{t: t, client: client, namespace: ns, charts: charts}
+			legacy := os.Getenv("MESHERY_4777_LEGACY_INSTALL") == "1"
+			fixture := helmKindFixtureClient{t: t, client: client, namespace: ns, charts: charts, legacyInstall: legacy}
 			ctx := &config.Context{Platform: "kubernetes", Channel: "stable", Version: "latest"}
+			if legacy {
+				if published == "" || tc.name != "operator" {
+					t.Fatal("legacy comparison requires published charts and the operator-only scenario")
+				}
+				err := applyHelmChartsWithClient(fixture, ctx, "latest", false, meshkitkube.INSTALL, "", "")
+				if err == nil || !strings.Contains(err.Error(), "failed for Meshery Operator") || !strings.Contains(err.Error(), "cannot reuse a name that is still in use") {
+					t.Fatalf("expected original same-release installation failure, got %v", err)
+				}
+				t.Logf("original install API returned expected error: %v", err)
+				if got := snapshot("meshery-operator"); got != before["meshery-operator"] {
+					t.Fatal("original route modified the standalone operator")
+				}
+				// The server succeeded: this is not the historic cross-release ownership collision.
+				got := snapshot("meshery")
+				var history []struct {
+					Revision int    `json:"revision"`
+					Status   string `json:"status"`
+				}
+				if err := json.Unmarshal([]byte(got.history), &history); err != nil || len(history) != 1 || history[0].Revision != 1 || history[0].Status != "deployed" || got.uid == "" {
+					t.Fatalf("original route did not install the server independently: %s, %v", got.history, err)
+				}
+				return
+			}
 			for i := 0; i < 2; i++ {
 				if err := applyHelmChartsWithClient(fixture, ctx, "latest", false, meshkitkube.INSTALL, "", ""); err != nil {
 					t.Fatalf("start %d: %v", i+1, err)
