@@ -45,14 +45,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 322b4753e4cbd4040af74037c769db08b9198fdb
+          ref: 174b68842a3e612f2787727a3dab8a519ed9fc7e
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Verify exact integration candidate and formatting
         run: |
-          test "$(git rev-parse HEAD)" = "322b4753e4cbd4040af74037c769db08b9198fdb"
+          test "$(git rev-parse HEAD)" = "174b68842a3e612f2787727a3dab8a519ed9fc7e"
           test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start_helm_kind_test.go)"
       - name: Create disposable Kind cluster
         uses: helm/kind-action@v1.13.0
@@ -106,6 +106,14 @@ jobs:
           set -o pipefail
           export MESHERY_4777_PUBLISHED_CHART_DIR="$RUNNER_TEMP/meshery-4777-published"
           go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator$' -count=1 2>&1 | tee helm-published.log
+      - name: Compare original MeshKit install API on same published charts
+        env:
+          MESHERY_4777_DISPOSABLE_KIND: '1'
+          MESHERY_4777_LEGACY_INSTALL: '1'
+        run: |
+          set -o pipefail
+          export MESHERY_4777_PUBLISHED_CHART_DIR="$RUNNER_TEMP/meshery-4777-published"
+          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator$' -count=1 2>&1 | tee helm-original-install.log
       - name: Preserve Kind test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
@@ -114,6 +122,7 @@ jobs:
           path: |
             helm-kind.log
             helm-published.log
+            helm-original-install.log
             published-charts.sha256
             published-server-chart.yaml
             published-operator-chart.yaml
