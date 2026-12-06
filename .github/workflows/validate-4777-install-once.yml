@@ -1,0 +1,41 @@
+name: Helm start idempotency validation (fork only)
+on:
+  pull_request:
+    branches: [validation/4777-base-12cf635]
+    paths:
+      - '.github/workflows/validate-4777-install-once.yml'
+permissions:
+  contents: read
+jobs:
+  native-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 3db933a571dbcc3ffcb3cdb506a19f521068f6b2
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify exact candidate and formatting
+        run: |
+          test "$(git rev-parse HEAD)" = "3db933a571dbcc3ffcb3cdb506a19f521068f6b2"
+          test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start.go mesheryctl/internal/cli/root/system/start_helm.go mesheryctl/internal/cli/root/system/start_helm_test.go)"
+      - name: Run targeted native regressions
+        run: |
+          set -o pipefail
+          go test -v -race -short ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmCharts' -count=1 2>&1 | tee helm-regressions.log
+      - name: Run native system package tests
+        run: |
+          set -o pipefail
+          go test -race -short ./mesheryctl/internal/cli/root/system -count=1 2>&1 | tee system-package.log
+      - name: Preserve test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: native-cli-validation
+          path: |
+            helm-regressions.log
+            system-package.log
+          retention-days: 7
