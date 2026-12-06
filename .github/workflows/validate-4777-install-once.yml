@@ -73,16 +73,27 @@ jobs:
         run: |
           set -euxo pipefail
           dir="$RUNNER_TEMP/meshery-4777-published"
-          mkdir -p "$dir"
+          mkdir -p "$dir/server" "$dir/operator"
           helm repo add meshery https://meshery.io/charts/
           helm repo update
-          helm pull meshery/meshery --version 0.7.0 --destination "$dir"
-          helm pull meshery/meshery-operator --version 1.0.6 --destination "$dir"
-          mv "$dir/meshery-0.7.0.tgz" "$dir/meshery.tgz"
-          mv "$dir/meshery-operator-1.0.6.tgz" "$dir/meshery-operator.tgz"
+          helm pull meshery/meshery --version 0.7.0 --destination "$dir/server"
+          helm pull meshery/meshery-operator --version 1.0.6 --destination "$dir/operator"
+          # Discover archive names instead of assuming repository URL basenames.
+          ls -la "$dir/server" "$dir/operator"
+          shopt -s nullglob
+          server=("$dir/server/"*.tgz)
+          operator=("$dir/operator/"*.tgz)
+          test "${#server[@]}" -eq 1
+          test "${#operator[@]}" -eq 1
+          mv "${server[0]}" "$dir/meshery.tgz"
+          mv "${operator[0]}" "$dir/meshery-operator.tgz"
           sha256sum "$dir/"*.tgz | tee published-charts.sha256
-          helm show chart "$dir/meshery.tgz"
-          helm show chart "$dir/meshery-operator.tgz"
+          helm show chart "$dir/meshery.tgz" | tee published-server-chart.yaml
+          helm show chart "$dir/meshery-operator.tgz" | tee published-operator-chart.yaml
+          grep -Fx 'name: meshery' published-server-chart.yaml
+          grep -Fx 'version: 0.7.0' published-server-chart.yaml
+          grep -Fx 'name: meshery-operator' published-operator-chart.yaml
+          grep -Fx 'version: 1.0.6' published-operator-chart.yaml
       - name: Validate published charts with standalone operator already installed
         env:
           MESHERY_4777_DISPOSABLE_KIND: '1'
@@ -99,4 +110,6 @@ jobs:
             helm-kind.log
             helm-published.log
             published-charts.sha256
+            published-server-chart.yaml
+            published-operator-chart.yaml
           retention-days: 7
