@@ -1,0 +1,66 @@
+name: Selector registry error validation (fork only)
+on:
+  pull_request:
+    branches: [validation/selector-registry-errors]
+    paths:
+      - '.github/workflows/validate-selector-registry-errors.yml'
+permissions:
+  contents: read
+jobs:
+  native-selector:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5aaffeae127fd27c1c090de8c46c830cfa371a72
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify exact candidate and baseline
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 5aaffeae127fd27c1c090de8c46c830cfa371a72
+          test "$(git rev-parse HEAD^{tree})" = 70801e060a13506be24de2b0b9f788a53ed4ca75
+          test "$(git rev-parse HEAD^)" = 7a946a4b73bd25b6e759b52fca60e22296c7108c
+          dir=server/models/pattern/resource/selector
+          test -z "$(gofmt -l "$dir/workload.go" "$dir/workload_test.go")"
+          test "$(git rev-parse HEAD^:"$dir/workload.go")" = 2b09c7ada661f8bf5a9a4b894075ce0f68bd28fa
+      - name: Reproduce failure on native baseline with same test
+        run: |
+          set -euo pipefail
+          dir=server/models/pattern/resource/selector
+          git show HEAD^:"$dir/workload.go" > "$dir/workload.go"
+          test "$(git hash-object "$dir/workload.go")" = 2b09c7ada661f8bf5a9a4b894075ce0f68bd28fa
+          set +e
+          go test -race -v "./$dir" -run '^TestGetDefinitionRegistryErrors$' -count=1 2>&1 | tee baseline.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" -eq 1
+          grep -F 'expected wrapped registry error' baseline.log
+          grep -F 'got could not find component with name: Deployment, model: kubernetes, apiVersion: v1' baseline.log
+          grep -F -- '--- FAIL: TestGetDefinitionRegistryErrors' baseline.log
+      - name: Restore and test corrected native candidate
+        run: |
+          set -euo pipefail
+          dir=server/models/pattern/resource/selector
+          git restore --source=HEAD -- "$dir/workload.go"
+          git diff --exit-code
+          go test -race -v "./$dir" -run '^TestGetDefinitionRegistryErrors$' -count=1 2>&1 | tee candidate.log
+          grep -F -- '--- PASS: TestGetDefinitionRegistryErrors' candidate.log
+      - name: Run full short selector package tests
+        run: |
+          set -o pipefail
+          go test -race -short ./server/models/pattern/resource/selector -count=1 2>&1 | tee selector-package.log
+      - name: Preserve evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: selector-registry-validation
+          path: |
+            baseline.log
+            candidate.log
+            selector-package.log
+          retention-days: 7
