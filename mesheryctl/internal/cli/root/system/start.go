@@ -555,6 +555,10 @@ func init() {
 
 // Apply Meshery helm charts
 func applyHelmCharts(kubeClient *meshkitkube.Client, currCtx *config.Context, mesheryImageVersion string, dryRun bool, act meshkitkube.HelmChartAction, callbackURL, providerURL string) error {
+	return applyHelmChartsWithClient(kubeClient, currCtx, mesheryImageVersion, dryRun, act, callbackURL, providerURL)
+}
+
+func applyHelmChartsWithClient(kubeClient helmChartClient, currCtx *config.Context, mesheryImageVersion string, dryRun bool, act meshkitkube.HelmChartAction, callbackURL, providerURL string) error {
 	// Validate component references before starting
 	if act != meshkitkube.UNINSTALL {
 		if err := validateComponents(currCtx.GetComponents()); err != nil {
@@ -574,7 +578,7 @@ func applyHelmCharts(kubeClient *meshkitkube.Client, currCtx *config.Context, me
 	if act == meshkitkube.UNINSTALL {
 		action = "uninstall"
 	}
-	errServer := kubeClient.ApplyHelmChart(meshkitkube.ApplyHelmChartConfig{
+	errServer := applyHelmChartForAction(kubeClient, meshkitkube.ApplyHelmChartConfig{
 		Namespace:       utils.MesheryNamespace,
 		ReleaseName:     "meshery",
 		CreateNamespace: true,
@@ -589,7 +593,7 @@ func applyHelmCharts(kubeClient *meshkitkube.Client, currCtx *config.Context, me
 		DownloadLocation: path.Join(utils.MesheryFolder, utils.ManifestsFolder),
 		DryRun:           dryRun,
 	})
-	errOperator := kubeClient.ApplyHelmChart(meshkitkube.ApplyHelmChartConfig{
+	errOperator := applyHelmChartForAction(kubeClient, meshkitkube.ApplyHelmChartConfig{
 		Namespace:       utils.MesheryNamespace,
 		ReleaseName:     "meshery-operator",
 		CreateNamespace: true,
