@@ -13,15 +13,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 4afa9773fe529694914e084a408a98c2d524dfd6
+          ref: 1e3fd301be01827734a0928dba933c000ff7e70b
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Verify exact candidate and formatting
         run: |
-          test "$(git rev-parse HEAD)" = "4afa9773fe529694914e084a408a98c2d524dfd6"
-          test "$(git rev-parse HEAD^{tree})" = "35bc2cb043698e8cdcdd98888516b4fc027c045e"
+          test "$(git rev-parse HEAD)" = "1e3fd301be01827734a0928dba933c000ff7e70b"
+          test "$(git rev-parse HEAD^{tree})" = "b817cd84bcdc69ab88fee7c79cbb877040554b49"
           test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start.go mesheryctl/internal/cli/root/system/start_helm.go mesheryctl/internal/cli/root/system/start_helm_test.go)"
       - name: Run targeted native regressions
         run: |
@@ -46,15 +46,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 0b2dd4c6f49ed5c7f486653260d327a10755e60e
+          ref: 8b723e673115616c3b60adc45efafa4515993972
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Verify exact integration candidate and formatting
         run: |
-          test "$(git rev-parse HEAD)" = "0b2dd4c6f49ed5c7f486653260d327a10755e60e"
-          test "$(git rev-parse HEAD^{tree})" = "67d8c9b7cb991e50c72da443192144ebdf544c50"
+          test "$(git rev-parse HEAD)" = "8b723e673115616c3b60adc45efafa4515993972"
+          test "$(git rev-parse HEAD^{tree})" = "7d3ec16697b7d66b011699745d6271d76352bc6b"
           test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start_helm_kind_test.go)"
       - name: Create disposable Kind cluster
         uses: helm/kind-action@v1.13.0
