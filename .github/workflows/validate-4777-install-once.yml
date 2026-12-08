@@ -1,0 +1,189 @@
+name: Helm start idempotency validation (fork only)
+on:
+  pull_request:
+    branches: [validation/4777-base-12cf635]
+    paths:
+      - '.github/workflows/validate-4777-install-once.yml'
+permissions:
+  contents: read
+jobs:
+  native-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 785462ec825591973e8fe947ed4b10662fe28569
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify exact candidate and formatting
+        run: |
+          test "$(git rev-parse HEAD)" = "785462ec825591973e8fe947ed4b10662fe28569"
+          test "$(git rev-parse HEAD^{tree})" = "a4daad03b1a0729e67dca71a36376643b1a0d0e6"
+          test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start.go mesheryctl/internal/cli/root/system/start_helm.go mesheryctl/internal/cli/root/system/start_helm_test.go)"
+      - name: Run targeted native regressions
+        run: |
+          set -o pipefail
+          go test -v -race -short ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmCharts' -count=1 2>&1 | tee helm-regressions.log
+      - name: Run native system package tests
+        run: |
+          set -o pipefail
+          go test -race -short ./mesheryctl/internal/cli/root/system -count=1 2>&1 | tee system-package.log
+      - name: Preserve test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: native-cli-validation
+          path: |
+            helm-regressions.log
+            system-package.log
+          retention-days: 7
+  kind-release-preservation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 251ac0591102f1c1a6a93f073df1eb21b41ab622
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify exact integration candidate and formatting
+        run: |
+          test "$(git rev-parse HEAD)" = "251ac0591102f1c1a6a93f073df1eb21b41ab622"
+          test "$(git rev-parse HEAD^{tree})" = "33010df346e3625b2c460f90ee3a64926d7c23f6"
+          test -z "$(gofmt -l mesheryctl/internal/cli/root/system/start_helm_kind_test.go)"
+      - name: Create disposable Kind cluster
+        uses: helm/kind-action@v1.13.0
+        with:
+          cluster_name: meshery-4777
+      - name: Install Helm CLI
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.20.2
+      - name: Run live Helm storage and ownership regression
+        env:
+          MESHERY_4777_DISPOSABLE_KIND: '1'
+        run: |
+          set -o pipefail
+          helm version
+          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$' -count=1 2>&1 | tee helm-kind.log
+      - name: Retrieve pinned published chart archives
+        run: |
+          set -euxo pipefail
+          dir="$RUNNER_TEMP/meshery-4777-published"
+          mkdir -p "$dir/server" "$dir/operator"
+          helm repo add meshery https://meshery.io/charts/
+          helm repo update
+          helm pull meshery/meshery --version 0.7.0 --destination "$dir/server"
+          helm pull meshery/meshery-operator --version 1.0.6 --destination "$dir/operator"
+          # Discover archive names instead of assuming repository URL basenames.
+          ls -la "$dir/server" "$dir/operator"
+          shopt -s nullglob
+          server=("$dir/server/"*.tgz)
+          operator=("$dir/operator/"*.tgz)
+          test "${#server[@]}" -eq 1
+          test "${#operator[@]}" -eq 1
+          mv "${server[0]}" "$dir/meshery.tgz"
+          mv "${operator[0]}" "$dir/meshery-operator.tgz"
+          sha256sum "$dir/"*.tgz | tee published-charts.sha256
+          helm show chart "$dir/meshery.tgz" | tee published-server-chart.yaml
+          helm show chart "$dir/meshery-operator.tgz" | tee published-operator-chart.yaml
+          grep -Fx 'name: meshery' published-server-chart.yaml
+          grep -Fx 'version: v0.7.0' published-server-chart.yaml
+          grep -Fx 'name: meshery-operator' published-operator-chart.yaml
+          grep -Fx 'version: v1.0.6' published-operator-chart.yaml
+          # Pin the actual artifacts observed in run 47594648058, not just the index version.
+          (
+            cd "$dir"
+            printf '%s\n' 'd9172aace3c5a7f0fc80bfa2ba842a0a66ed4bcf3de3da78f07b9d3044601705  meshery-operator.tgz' 'f11864d85317f2b240bf5bf16306567f8f42bb4ef11a58c928bc574c5ace1d6b  meshery.tgz' | sha256sum -c -
+          )
+      - name: Validate published charts with standalone operator already installed
+        env:
+          MESHERY_4777_DISPOSABLE_KIND: '1'
+        run: |
+          set -o pipefail
+          export MESHERY_4777_PUBLISHED_CHART_DIR="$RUNNER_TEMP/meshery-4777-published"
+          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator$' -count=1 2>&1 | tee helm-published.log
+      - name: Recreate disposable cluster for independent baseline
+        run: |
+          set -euo pipefail
+          # Namespace deletion leaves cluster-scoped chart resources behind.
+          # Recreate only the named ephemeral cluster provisioned by this job.
+          kind delete cluster --name meshery-4777
+          kind create cluster --name meshery-4777 --wait 120s
+          kind get kubeconfig --name meshery-4777 > "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig"
+          chmod 600 "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig"
+          test "$(kubectl --kubeconfig "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig" config current-context)" = "kind-meshery-4777"
+          test -z "$(kubectl --kubeconfig "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig" get clusterrole meshery-metrics-reader --ignore-not-found -o name)"
+          rm "$RUNNER_TEMP/meshery-4777-baseline.kubeconfig"
+      - name: Compare original MeshKit install API on same published charts
+        env:
+          MESHERY_4777_DISPOSABLE_KIND: '1'
+          MESHERY_4777_LEGACY_INSTALL: '1'
+        run: |
+          set -o pipefail
+          export MESHERY_4777_PUBLISHED_CHART_DIR="$RUNNER_TEMP/meshery-4777-published"
+          go test -v -race ./mesheryctl/internal/cli/root/system -run '^TestApplyHelmChartsKindReleasePreservation$/^operator$' -count=1 2>&1 | tee helm-original-install.log
+      - name: Preserve Kind test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: helm-kind-validation
+          path: |
+            helm-kind.log
+            helm-published.log
+            helm-original-install.log
+            published-charts.sha256
+            published-server-chart.yaml
+            published-operator-chart.yaml
+          retention-days: 7
+
+  schemas-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 785462ec825591973e8fe947ed4b10662fe28569
+          path: meshery
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: meshery/schemas
+          ref: 3a8a630cae43b45e7386fbc501f69ac02519ae83
+          path: schemas
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: schemas/go.mod
+          cache-dependency-path: schemas/go.sum
+      - name: Verify pinned checkouts
+        run: |
+          set -euo pipefail
+          test "$(git -C meshery rev-parse HEAD)" = 785462ec825591973e8fe947ed4b10662fe28569
+          test "$(git -C meshery rev-parse HEAD^{tree})" = a4daad03b1a0729e67dca71a36376643b1a0d0e6
+          test "$(git -C schemas rev-parse HEAD)" = 3a8a630cae43b45e7386fbc501f69ac02519ae83
+          test "$(cd meshery && go mod edit -json | jq -r '.Require[] | select(.Path == "github.com/meshery/schemas") | .Version')" = v1.3.133
+      - name: Validate pinned schemas
+        working-directory: schemas
+        run: |
+          set -o pipefail
+          make validate-schemas 2>&1 | tee schemas-validation.log
+      - name: Audit public Meshery consumer
+        working-directory: schemas
+        run: |
+          set -o pipefail
+          make consumer-audit MESHERY_REPO="$GITHUB_WORKSPACE/meshery" 2>&1 | tee consumer-audit.log
+      - name: Preserve schemas evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: schemas-validation
+          path: |
+            schemas/schemas-validation.log
+            schemas/consumer-audit.log
+          retention-days: 7
