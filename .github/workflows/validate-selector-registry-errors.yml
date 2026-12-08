@@ -64,3 +64,49 @@ jobs:
             candidate.log
             selector-package.log
           retention-days: 7
+
+  schemas-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5aaffeae127fd27c1c090de8c46c830cfa371a72
+          path: meshery
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: meshery/schemas
+          ref: 3a8a630cae43b45e7386fbc501f69ac02519ae83
+          path: schemas
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: schemas/go.mod
+          cache-dependency-path: schemas/go.sum
+      - name: Verify pinned checkouts
+        run: |
+          set -euo pipefail
+          test "$(git -C meshery rev-parse HEAD)" = 5aaffeae127fd27c1c090de8c46c830cfa371a72
+          test "$(git -C meshery rev-parse HEAD^{tree})" = 70801e060a13506be24de2b0b9f788a53ed4ca75
+          test "$(git -C schemas rev-parse HEAD)" = 3a8a630cae43b45e7386fbc501f69ac02519ae83
+          test "$(cd meshery && go mod edit -json | jq -r '.Require[] | select(.Path == "github.com/meshery/schemas") | .Version')" = v1.3.133
+      - name: Validate pinned schemas
+        working-directory: schemas
+        run: |
+          set -o pipefail
+          make validate-schemas 2>&1 | tee schemas-validation.log
+      - name: Audit public Meshery consumer
+        working-directory: schemas
+        run: |
+          set -o pipefail
+          make consumer-audit MESHERY_REPO="$GITHUB_WORKSPACE/meshery" 2>&1 | tee consumer-audit.log
+      - name: Preserve schemas evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: schemas-validation
+          path: |
+            schemas/schemas-validation.log
+            schemas/consumer-audit.log
+          retention-days: 7
