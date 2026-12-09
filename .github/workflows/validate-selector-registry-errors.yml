@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 5aaffeae127fd27c1c090de8c46c830cfa371a72
+          ref: 669dc3dc58d9735cc02d5e0fb320f16704293cd8
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-go@v6
@@ -22,9 +22,9 @@ jobs:
       - name: Verify exact candidate and baseline
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 5aaffeae127fd27c1c090de8c46c830cfa371a72
-          test "$(git rev-parse HEAD^{tree})" = 70801e060a13506be24de2b0b9f788a53ed4ca75
-          test "$(git rev-parse HEAD^)" = 7a946a4b73bd25b6e759b52fca60e22296c7108c
+          test "$(git rev-parse HEAD)" = 669dc3dc58d9735cc02d5e0fb320f16704293cd8
+          test "$(git rev-parse HEAD^{tree})" = 39a89007392bf3f37852bbbf7fbda26ad1115333
+          test "$(git rev-parse HEAD^)" = f92f7c297e63a5f69f74d807a802332c051f2e3e
           dir=server/models/pattern/resource/selector
           test -z "$(gofmt -l "$dir/workload.go" "$dir/workload_test.go")"
           test "$(git rev-parse HEAD^:"$dir/workload.go")" = 2b09c7ada661f8bf5a9a4b894075ce0f68bd28fa
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 5aaffeae127fd27c1c090de8c46c830cfa371a72
+          ref: 669dc3dc58d9735cc02d5e0fb320f16704293cd8
           path: meshery
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -87,8 +87,8 @@ jobs:
       - name: Verify pinned checkouts
         run: |
           set -euo pipefail
-          test "$(git -C meshery rev-parse HEAD)" = 5aaffeae127fd27c1c090de8c46c830cfa371a72
-          test "$(git -C meshery rev-parse HEAD^{tree})" = 70801e060a13506be24de2b0b9f788a53ed4ca75
+          test "$(git -C meshery rev-parse HEAD)" = 669dc3dc58d9735cc02d5e0fb320f16704293cd8
+          test "$(git -C meshery rev-parse HEAD^{tree})" = 39a89007392bf3f37852bbbf7fbda26ad1115333
           test "$(git -C schemas rev-parse HEAD)" = 3a8a630cae43b45e7386fbc501f69ac02519ae83
           test "$(cd meshery && go mod edit -json | jq -r '.Require[] | select(.Path == "github.com/meshery/schemas") | .Version')" = v1.3.133
       - name: Validate pinned schemas
